@@ -2,122 +2,83 @@
 // Geminiのタブタイトルを動的に書き換えるスクリプト
 
 function extractChatTitle() {
-  // 現在のパス
-  const path = window.location.pathname; // 例: /app/xxxxxxxx
+    const path = window.location.pathname; // 例: /app/xxxxxxxx
 
-  // 特定のチャットを開いていない場合は除外
-  if (path === '/app' || path === '/app/') {
-      return "New Chat"; // 新規チャット画面
-  }
+    // 新規チャット画面
+    if (path === '/app' || path === '/app/') {
+        return "New Chat";
+    }
 
-  // 1. ヘッダーやサイドバーからタイトルを探す
-  // Geminiのサイドバーでは現在のURLに合致するaタグがハイライトされていることが多い
-  const currentChatLinks = Array.from(document.querySelectorAll(`a[href="${path}"]`));
-  for (const link of currentChatLinks) {
-       const parentNav = link.closest('nav');
-       // サイドバー等のナビゲーション内にあるリンクを優先
-       if (parentNav) {
-           return link.textContent.trim();
-       }
-  }
+    // URLからChatIDを推測する
+    let chatId = "";
+    if (path.includes('/app/')) {
+        const parts = path.split('/app/');
+        if (parts.length > 1 && parts[1].length > 0) {
+            chatId = parts[1].split('/')[0]; // クエリ等を除外した純粋なID
+        }
+    }
 
-  // 2. 他の要素からのフォールバック抽出
-  // aria-selected="true" や tabindex="0" なリストアイテムを探す
-  const activeItems = document.querySelectorAll('[aria-selected="true"], .active, [data-is-active="true"]');
-  for (const item of activeItems) {
-      if (item.tagName === 'A' && item.getAttribute('href') === path) {
-         return item.textContent.trim();
-      }
-      const anchor = item.querySelector('a');
-      if (anchor && anchor.getAttribute('href') === path) {
-         return anchor.textContent.trim();
-      }
-  }
+    if (chatId) {
+        // 1. aタグのhrefにchatIdが含まれるものを探す (サイドバーのリンクなど)
+        const allLinks = document.querySelectorAll('a');
+        for (const link of allLinks) {
+            const href = link.getAttribute('href');
+            if (href && href.includes(chatId)) {
+                const text = link.textContent.trim();
+                // 極端な長さのテキストを除外
+                if (text && text.length > 0 && text.length < 80) {
+                    return text;
+                }
+            }
+        }
 
-  // 抽出できなかった場合
-  return null;
+        // 見つからない場合は最低限IDを使って画面遷移したことを知らせる
+        return "Chat " + chatId.substring(0, 6);
+    }
+
+    return null;
 }
 
 let lastSetTitle = "";
 
 function updateTitle() {
-  // 現在のタイトルを取得
-  const currentTitle = document.title;
-  
-  // "Google Gemini" や "Gemini" などの一般的なタイトルである、
-  // もしくは私たち自身が設定したタイトルがさらに別のものに書き換えられた場合に処理を実行
-  const extractedTitle = extractChatTitle();
-  
-  if (extractedTitle) {
-      const newTitle = `${extractedTitle} - Gemini`;
-      
-      // すでに目的のタイトルなら何もしない
-      if (currentTitle !== newTitle && document.title !== newTitle) {
-          document.title = newTitle;
-          lastSetTitle = newTitle;
-      }
-  }
+    const extractedTitle = extractChatTitle();
+
+    if (extractedTitle) {
+        const newTitle = `${extractedTitle} - Gemini`;
+
+        // タイトルが現在設定されているべきものと異なれば上書きする
+        if (document.title !== newTitle) {
+            document.title = newTitle;
+            lastSetTitle = newTitle;
+        }
+    }
 }
 
-// ページのロード完了後の初期実行
+// ページロード時の初期実行
+updateTitle();
 setTimeout(updateTitle, 1000);
-setTimeout(updateTitle, 3000); // 遅延読み込み対策
+setTimeout(updateTitle, 3000);
 
-// DOM全体の変更を監視し、SPAのルーティングやサイドバーの遅延読み込みに対応する
+// 強力なフォールバック: 1秒ごとにURLやDOMの変化を監視して確実に追従させる
+setInterval(updateTitle, 1000);
+
+// MutationObserverによるタイトル上書きのブロック用（Gemini自体がタイトルを書き換えてきた場合用）
 const observer = new MutationObserver((mutations) => {
     let shouldUpdate = false;
-
-    // titleタグ自体の変更を検知した場合
     for (const mutation of mutations) {
         if (mutation.target.nodeName === 'TITLE') {
-             // Gemini本体がタイトルを上書きしようとした場合、私たちが設定したものでなければ上書きし直す
-             if (document.title !== lastSetTitle && lastSetTitle !== "") {
-                 shouldUpdate = true;
-             }
-        }
-        // 他のDOMノードの追加によるサイドバーの描画検知など
-        if (mutation.addedNodes.length > 0) {
-            shouldUpdate = true;
+            if (document.title !== lastSetTitle && lastSetTitle !== "") {
+                shouldUpdate = true;
+            }
         }
     }
-
     if (shouldUpdate) {
-        // 重複実行を防ぐための簡易デバウンス
-        clearTimeout(window.titleUpdateTimeout);
-        window.titleUpdateTimeout = setTimeout(updateTitle, 200);
+        updateTitle();
     }
 });
 
-// body全体とtitleの変更を監視
-observer.observe(document.body, { childList: true, subtree: true });
-const titleElement = document.querySelector('title');
-if (titleElement) {
-    observer.observe(titleElement, { childList: true });
+const headNode = document.querySelector('head');
+if (headNode) {
+    observer.observe(headNode, { childList: true, subtree: true });
 }
-
-// SPAでのルーティング（URL変更）を検知するためのHistory APIのパッチ
-let lastUrl = window.location.pathname;
-const originalPushState = history.pushState;
-history.pushState = function() {
-    originalPushState.apply(this, arguments);
-    if (lastUrl !== window.location.pathname) {
-        lastUrl = window.location.pathname;
-        setTimeout(updateTitle, 200);
-    }
-};
-
-const originalReplaceState = history.replaceState;
-history.replaceState = function() {
-    originalReplaceState.apply(this, arguments);
-    if (lastUrl !== window.location.pathname) {
-        lastUrl = window.location.pathname;
-        setTimeout(updateTitle, 200);
-    }
-};
-
-window.addEventListener('popstate', () => {
-    if (lastUrl !== window.location.pathname) {
-        lastUrl = window.location.pathname;
-        setTimeout(updateTitle, 200);
-    }
-});
