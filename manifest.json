@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Gemini Tab Titler",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Sets the tab title to the active chat title in Google Gemini.",
   "content_scripts": [
     {
       "matches": [
         "https://gemini.google.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_end"
     }
   ]
